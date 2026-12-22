@@ -13,6 +13,24 @@ QEMU with the car's libraries).
 
 ## [Unreleased]
 
+### Changed
+
+- With the phone connected and iDrive on screen, one short press on MEDIA brings Android Auto back, instead of two. The
+  radio and the other sources: MENU, then the Media tile. Tested on PC only.
+
+### Fixed
+
+- The steering wheel's phone key with Android Auto on screen opens Android Auto's phone app without iDrive's *no phone
+  connected* page over it, which came up when no phone is paired with the car. Tested on PC only.
+- Android Auto stays on screen when the phone's music starts with *Android Auto sound*: iDrive opens its Media/Radio list
+  as the car grants the music's route, seen 3 times on an F20, and Android Auto stepped aside as for a hard key. Tested
+  on PC only.
+- MEDIA with Android Auto on screen no longer hides it at once behind iDrive's short list of sources (FM, Bluetooth
+  audio): iDrive is asked to close that list, and Android Auto steps aside only if it stays. Tested on PC only.
+- During a call with Android Auto on screen, a press on the controller no longer hangs up: iDrive's call screen was open
+  under Android Auto and received the press too, 4 times out of 4 on an F20. iDrive now closes it, the call goes on, and
+  Android Auto steps aside only if it stays. Tested on PC only.
+
 ## [1.2.0-rc.5] - 2026-12-22 · PC
 
 Release candidate. For a driver: the cluster's arrows stay after a junction whose lanes the cluster refuses, the phone's

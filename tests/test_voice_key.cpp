@@ -5,7 +5,8 @@
 // Assistant per short press that is the app's, never for a long one; iDrive's voice dialog listener found in a
 // dispatcher laid out as iDrive's (a std::map of std::lists), set aside with Android Auto on screen and given back
 // off screen, never registered twice, never touched when not listed; the dispatcher taken only with CHmiDispatcher's
-// own vtable; the hook registered and given back as the skip hook's.
+// own vtable; the hook registered and given back as the skip hook's. The phone key (hmiapp/phone_key.hpp) likewise:
+// iDrive's phone page, which opens at the press, never heard with Android Auto on screen, even registered first.
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -14,6 +15,8 @@
 #include <map>
 #include <vector>
 
+#include "../hmiapp/media_key.hpp"
+#include "../hmiapp/phone_key.hpp"
 #include "../hmiapp/skip_hook.hpp"
 #include "../hmiapp/voice_key.hpp"
 
@@ -330,6 +333,136 @@ void hook() {
     CHECK(g_removed.size() == 1 && g_removed[0].group == kGroup && g_removed[0].function == c.function);
 }
 
+// ---- the phone key: a dispatcher that runs its listeners as iDrive's does -------------------------------------------
+// In the order they were added; one taken off during an event is skipped for the rest of it and removed after it, one
+// added then is appended and called (libhmicom's _addListener_nolock, _delegateEvent, _dispatch).
+struct LiveDispatcher : Dispatcher {
+    bool dispatching;
+    std::list<Entry> removed;
+};
+bool sameEntry(const Entry& a, const Entry& b) {
+    return a.key == b.key && a.target == b.target && a.function == b.function && a.adjustment == b.adjustment;
+}
+bool pendingRemoval(const LiveDispatcher& d, const Entry& e) {
+    for (const Entry& r : d.removed) {
+        if (sameEntry(r, e)) {
+            return true;
+        }
+    }
+    return false;
+}
+void liveRegister(void* unit, void* target, uintptr_t function, intptr_t adjustment, unsigned group, unsigned id) {
+    LiveDispatcher* d = static_cast<LiveDispatcher*>(unit);
+    const Entry e = {static_cast<uint32_t>(group << 16 | id), target, function, adjustment};
+    for (const Entry& l : d->listeners[e.key]) {
+        CHECK(!sameEntry(l, e));  // never twice
+    }
+    d->listeners[e.key].push_back(e);
+}
+void liveUnregister(void* unit, void* target, uintptr_t function, intptr_t adjustment, unsigned group, unsigned id) {
+    LiveDispatcher* d = static_cast<LiveDispatcher*>(unit);
+    const Entry e = {static_cast<uint32_t>(group << 16 | id), target, function, adjustment};
+    if (d->dispatching) {
+        d->removed.push_back(e);
+        return;
+    }
+    d->listeners[e.key].remove_if([&e](const Entry& l) { return sameEntry(l, e); });
+}
+void dispatch(LiveDispatcher& d, const Event& event) {
+    d.dispatching = true;
+    std::list<Entry>& l = d.listeners[kKey];
+    for (std::list<Entry>::iterator i = l.begin(); i != l.end(); ++i) {
+        if (!pendingRemoval(d, *i)) {
+            void (*fn)(void*, const void*) = nullptr;
+            memcpy(&fn, &i->function, sizeof(fn));
+            fn(i->target, event.bytes);
+        }
+    }
+    d.dispatching = false;
+    for (const Entry& r : d.removed) {
+        l.remove_if([&r](const Entry& e) { return sameEntry(e, r); });
+    }
+    d.removed.clear();
+}
+
+// iDrive's phone application: its vptr, and the pages it opened, at each press of the phone key, long ones too.
+void* g_phoneVtable[4];
+struct PhoneApp {
+    void* vptr;
+    int pages;
+};
+void phoneAppHears(void* target, const void* event) {
+    const char* e = static_cast<const char*>(event);
+    if (A::loadAt<uint32_t>(e, A::kMflKeyOffset) == 0x39 && e[A::kMflDownOffset] == 1) {
+        ++static_cast<PhoneApp*>(target)->pages;
+    }
+}
+
+A::PhoneKeyListener* g_phone = nullptr;
+bool g_phoneOurs = false;
+int g_phoneResult = -1;
+void onPhone(int event) {
+    if (event == A::kVoiceDown) {
+        g_phoneResult = g_phone->onPress(g_phoneOurs);
+    }
+}
+// A press held long enough to be marked long, then its release. Returns the pages iDrive opened.
+int pressPhone(LiveDispatcher& d, PhoneApp& app, bool ours, bool held = false) {
+    const int before = app.pages;
+    g_phoneOurs = ours;
+    dispatch(d, mfl(g_mflVtable, kKey, 0x39, true, false));
+    if (held) {
+        dispatch(d, mfl(g_mflVtable, kKey, 0x39, true, true));
+    }
+    dispatch(d, mfl(g_mflVtable, kKey, 0x39, false, held));
+    return app.pages - before;
+}
+
+void phone(bool idriveFirst) {
+    A::mflEventVptr() = g_mflVtable;
+    const uintptr_t fn = reinterpret_cast<uintptr_t>(&phoneAppHears);
+    const void* const vptr = &g_phoneVtable[2];
+    LiveDispatcher d;
+    d.vptr = nullptr;
+    d.dispatching = false;
+    PhoneApp app = {&g_phoneVtable[2], 0};
+    if (idriveFirst) {
+        liveRegister(&d, &app, fn, 0, kGroup, A::kAnyEventId);
+    }
+    A::SkipHook h;
+    CHECK(h.arm(&d, &liveRegister, &liveUnregister, kGroup, &onPhone, &A::phoneKeyEvent));
+    A::PhoneKeyListener l;
+    g_phone = &l;
+    CHECK(l.putBehind() == A::kPhoneNotSet && l.onPress(true) == A::kPhoneNotSet);
+    CHECK(!l.set(&d, &liveRegister, &liveUnregister, &d, kGroup, nullptr, fn));
+    CHECK(!l.set(&d, &liveRegister, &liveUnregister, nullptr, kGroup, vptr, fn));
+    CHECK(l.set(&d, &liveRegister, &liveUnregister, &d, kGroup, vptr, fn));
+    CHECK(l.putBehind() == (idriveFirst ? A::kPhoneBehind : A::kPhoneNotListed));
+    if (!idriveFirst) {
+        CHECK(pressPhone(d, app, true) == 0 && g_phoneResult == A::kPhoneNotListed);
+        CHECK(pressPhone(d, app, false) == 0 && g_phoneResult == A::kPhoneNotListed);
+        liveRegister(&d, &app, fn, 0, kGroup, A::kAnyEventId);
+    }
+    // The first press with Android Auto on screen already opens nothing, nor does a long one.
+    CHECK(pressPhone(d, app, true) == 0 && g_phoneResult == A::kPhoneSetAside);
+    CHECK(pressPhone(d, app, true, true) == 0 && g_phoneResult == A::kPhoneAside);
+    // Off screen, the very first press is iDrive's again, once; then on screen again.
+    CHECK(pressPhone(d, app, false) == 1 && g_phoneResult == A::kPhoneGivenBack);
+    CHECK(pressPhone(d, app, false) == 1 && g_phoneResult == A::kPhoneLeft);
+    CHECK(pressPhone(d, app, true) == 0 && g_phoneResult == A::kPhoneSetAside);
+    CHECK(pressPhone(d, app, false) == 1 && g_phoneResult == A::kPhoneGivenBack);
+    // The voice key is another key.
+    CHECK(A::phoneKeyEvent(mfl(g_mflVtable, kKey, A::kMflVoiceKey, true, false).bytes, kKey) == -1);
+    CHECK(A::voiceKeyEvent(mfl(g_mflVtable, kKey, 0x39, true, false).bytes, kKey) == -1);
+    // Its object of another class: neither taken off nor given back.
+    CHECK(pressPhone(d, app, true) == 0);
+    app.vptr = &g_otherVtable[0];
+    CHECK(pressPhone(d, app, false) == 0 && g_phoneResult == A::kPhoneNotListed);
+    liveRegister(&d, &app, fn, 0, kGroup, A::kAnyEventId);
+    CHECK(pressPhone(d, app, true) == 1 && g_phoneResult == A::kPhoneNotListed);
+    CHECK(h.disarm());
+}
+
 }  // namespace
 
 int main() {
@@ -339,10 +472,41 @@ int main() {
     dialog();
     dispatcherClass();
     hook();
+    phone(true);
+    phone(false);
+    // MEDIA key hook: codes 4, 5, 15 marked long only when Android Auto is on screen; releases, real long presses,
+    // other keys and wrong vptrs untouched.
+    {
+        static bool s_onScreen = false;
+        struct OnScreen {
+            static bool get() { return s_onScreen; }
+        };
+        A::controllerEventVptr() = g_mflVtable;
+        A::mediaKeyOnScreen() = &OnScreen::get;
+        const uint32_t codes[] = {4, 5, 15};
+        for (size_t i = 0; i < 3; ++i) {
+            Event ev = mfl(g_mflVtable, kKey, codes[i], true, false);
+            s_onScreen = false;
+            CHECK(A::mediaKeyEvent(ev.bytes, kKey) == static_cast<int>(codes[i]));
+            CHECK(ev.bytes[A::kMflLongOffset] == 0);
+            s_onScreen = true;
+            CHECK(A::mediaKeyEvent(ev.bytes, kKey) == static_cast<int>(codes[i] | 0x100u));
+            CHECK(ev.bytes[A::kMflLongOffset] == 1);
+            Event rel = mfl(g_mflVtable, kKey, codes[i], false, false);
+            CHECK(A::mediaKeyEvent(rel.bytes, kKey) == -1 && rel.bytes[A::kMflLongOffset] == 0);
+            Event lng = mfl(g_mflVtable, kKey, codes[i], true, true);
+            CHECK(A::mediaKeyEvent(lng.bytes, kKey) == -1);
+        }
+        Event other = mfl(g_mflVtable, kKey, 1, true, false);
+        CHECK(A::mediaKeyEvent(other.bytes, kKey) == -1 && other.bytes[A::kMflLongOffset] == 0);
+        Event wrongVptr = mfl(g_otherVtable, kKey, 4, true, false);
+        CHECK(A::mediaKeyEvent(wrongVptr.bytes, kKey) == -1 && wrongVptr.bytes[A::kMflLongOffset] == 0);
+    }
     puts(
         "PASS voice key: the steering wheel's voice key read where iDrive writes it, with its event class's own vtable "
         "and any id of the group; the Assistant at a short press with Android Auto on screen, iDrive's voice dialog "
         "set aside then and given back off screen, found in a dispatcher laid out as iDrive's and taken only with its "
-        "class's own vtable, never registered twice; a long press iDrive's");
+        "class's own vtable, never registered twice; a long press iDrive's; the phone key's page of iDrive's never "
+        "opened with Android Auto on screen, whichever listener came first, and back at the first press off screen");
     return 0;
 }

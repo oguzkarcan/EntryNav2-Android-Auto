@@ -265,13 +265,13 @@ The service cannot know whether the picture shows: if the cluster accepts everyt
 its navigation coding that must be looked at (see above). An answer from the cluster that matches nothing (a refused
 size read, for example) is written once, with its first bytes.
 
-## Double press on MEDIA
+## Short press on MEDIA
 
 Going back to a connected session uses the vMOST reader already active in the service, with the MEDIA states of
 CCS35up (E5.03/C47/C4F) and CCS (E5.01/C20). It does not change the MOST subscriptions or requests, adds no
 process and replaces no BMW resource. The iDrive app opens the picture through its *Open Android Auto* path, after
-checking the session, calls, reverse gear and the stop. A single press keeps its native effect.
+checking the session, calls, reverse gear and the stop. Up to 1.2.0-rc.5 this took a double press.
 
-Detection, duplicates, holds, protection changes and single-use requests are tested
-on PC and under QEMU with the car's libraries. The gesture was tried in a car on the reference G20, an X3 G01,
+The single press is tested on PC only. Detection, duplicates, holds, protection changes and single-use requests are tested
+on PC and under QEMU with the car's libraries. The double press was tried in a car on the reference G20, an X3 G01,
 an F20 with the older controller and an F22. Usage: [maintenance](MAINTENANCE.md#back-to-android-auto-with-media).

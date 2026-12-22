@@ -70,4 +70,5 @@ menu's box removes the file, socket name included: it must be written again afte
 | Nothing happens when plugging in | A data cable, not a charge-only one. On the phone, choose "File transfer" in the USB notification, then plug in again. |
 | The phone shows Android Auto but iDrive does not | Unplug, wait 10 seconds, plug in again. |
 | No sound | The sound goes through Bluetooth: check that the phone is connected to the car. |
+| Calls stay on the phone | Calls go through the car's Bluetooth hands-free, with the *Android Auto sound* box or a wireless adapter too: pair the phone itself with the car, telephone function on. |
 | Still nothing | Turn the logs on ([maintenance](MAINTENANCE.md)), reproduce, and attach the service log to an issue: the `[UsbLoop]` and `[UsbBridge]` lines say what was seen on the sockets. |

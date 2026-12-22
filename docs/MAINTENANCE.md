@@ -31,18 +31,23 @@ rm /var/local/data/AA/kombi-off
 
 ## Back to Android Auto with MEDIA
 
-When the phone is connected and iDrive is on screen, press MEDIA twice briefly: each
-press lasts 500 ms at most, and the two releases are 500 ms apart at most. No settings file to create.
-A single press keeps its BMW action; when the Android Auto picture is visible, MEDIA keeps its usual action.
+When the phone is connected and iDrive is on screen, press MEDIA briefly (500 ms at most): Android Auto comes back within
+about a second. No settings file to create. iDrive also gets the key and may show its media screen or its short list of
+sources meanwhile. The radio and the other sources stay reachable with MENU, then the Media tile. When the Android Auto
+picture is visible, MEDIA opens Android Auto's media app; iDrive opens its short list of sources (FM, Bluetooth audio)
+underneath, which the iDrive app asks it to close.
 
 The shortcut starts no session. It is ignored during a call, in reverse gear, during the stop or if the
-session has ended. Holds, a mere touch and repeated copies of the same state are not two presses.
+session has ended. Holds, a mere touch and repeated copies of the same state are not presses.
 The service passes a single-use request to the iDrive app; the app checks the state again before showing
 the picture. A request older than two seconds or coming from another process is deleted.
 
-The service log, in the maintenance profile, writes `double MEDIA: guarded iDrive recall request written`;
-the app writes `double MEDIA` in its log when it handles the request. The gesture was tried in a car on
-the reference G20, an X3 G01, an F20 with the older controller and an F22. NAV and the native CarLife button are not part of this shortcut.
+The service log, in the maintenance profile, writes `MEDIA: guarded iDrive recall request written`;
+the app writes `MEDIA key` in its log when it handles the request. `app.log` also names the list of sources: `MEDIA
+opened iDrive's list of sources (screen 2026)`, then the blank state's focus back, or `iDrive's list of sources did not
+close` and Android Auto aside until it does. The single press and the closing of that list are tested on PC only; up to
+1.2.0-rc.5 a double press was needed, tried in a car on the reference G20, an X3 G01, an F20 with the older controller
+and an F22. NAV and the native CarLife button are not part of this shortcut.
 
 ## One guidance at a time
 
@@ -359,9 +364,10 @@ To be checked in a car first, in this order, car parked:
 7. Engine stopped and started with the phone connected and its music playing: `0x315` asked again (the
    `[CarAudio]` line above with *Keep logs*), the music back by itself. Then the audio knob pressed with the music
    playing: if the car removes `0x315`, the phone pauses and nothing is asked again.
-8. The music's first sound with Android Auto on screen: Android Auto stays. Should iDrive raise its own media screen
-   when `0x315` is built, Android Auto would step aside as for a hard key: `app.log` names the screen
-   (`hmi.graphicalContext`).
+8. The music's first sound with Android Auto on screen: Android Auto stays. On an F20 iDrive raises its Media/Radio
+   list when `0x315` is built: `app.log` then says `iDrive raised its Media/Radio list (screen 20) without a key` and
+   the blank state comes back. Another screen would still make Android Auto step aside as for a hard key: `app.log`
+   names it (`hmi.graphicalContext`).
 9. The steering wheel's track buttons with the phone's music: next and previous track, once each per press; with the
    box unticked (Bluetooth audio), as before, one track per press. If nothing skips: the `[Knob]` lines say what the
    wheel and the centre console sent, and the `[CarPlay]` lines whether iDrive's skip reached `CARPLAY`.
@@ -411,6 +417,31 @@ What it logs:
 What to check in a car, the box ticked and the phone's music playing: the `registered` line; one track per press of
 the wheel's buttons, of the centre console's and of the cluster's list, each with its `IDRIVE_…` line; with Bluetooth
 audio (the box unticked), iDrive skipping by itself as before; CarPlay with an iPhone unchanged.
+
+### The steering wheel's phone key: Android Auto's phone app
+
+**Not tried in a car yet.** The steering wheel's phone key reaches iDrive as `CHmiMFLControllerEvent` key `0x39`.
+iDrive's communication application (`CHmiCommunicationApplication::onMFLEvent`) acts on its press, whatever is on
+screen: it opens the page of the phone's state. With no phone paired with the car over Bluetooth, as with Android Auto
+through a wireless adapter, that is page 666, *no phone connected*, over Android Auto.
+
+With Android Auto on screen and no call of iDrive's, the app takes that listener off at the press, as it does with the
+voice command's below, and tells the service, which sends Android Auto its phone key (`TEL`, 65540). The service also
+reads the button's own MOST status (15.02 function 0x400); a press told by both is sent once. iDrive's listener acts on
+the press itself and iDrive calls its listeners in the order they were added, so the app puts iDrive's behind its own
+once, when it loads. It is given back at the first press with Android Auto off screen, or during a call, and hears that
+press. If it is not found, the page may open; the app then brings iDrive back under Android Auto, as for COM.
+
+- `app.log`, once per load: `steering wheel phone key: registered, …`, then `steering wheel phone key: iDrive's phone
+  page heard after the app (…)`. `not listed on this proc unit` there means that iDrive adds it later, or not at all:
+  the first press tells. Then each press, 30 at most: `pressed, Android Auto on screen: iDrive's phone page set aside,
+  told to the service` (`already aside` from the second on), or `pressed, Android Auto off screen: iDrive's phone page
+  given back`.
+- `service.log`: `[Knob] steering wheel phone button (the iDrive app): -> Android Auto (phone)`; without `(the iDrive
+  app)`, from the MOST status; `the same press, already sent` for the second of the two.
+
+What to check in a car: a press with Android Auto on screen opens its phone app, with no iDrive page even for a moment,
+the first press after a start included; then, with Android Auto off screen, iDrive's page opens at the first press.
 
 ### The steering wheel's voice key: the phone's Assistant
 

@@ -57,8 +57,9 @@ inline const void*& mflEventVptr() {
 }
 
 // The event handed to the listener, as one of VoiceKeyEvent; -1 for another kind of event, another group or another
-// key. key: the group's dispatch key (skip_hook.hpp's skipEventKey); only its group is compared, the id may be any.
-inline int voiceKeyEvent(const void* event, uint32_t key) {
+// key of the wheel than wanted. key: the group's dispatch key (skip_hook.hpp's skipEventKey); only its group is
+// compared, the id may be any.
+inline int mflKeyEvent(const void* event, uint32_t key, uint32_t wanted) {
     if (!event || !mflEventVptr()) {
         return -1;
     }
@@ -72,11 +73,14 @@ inline int voiceKeyEvent(const void* event, uint32_t key) {
     uint32_t dispatch = 0, code = 0;
     memcpy(&dispatch, e + 4, sizeof(dispatch));
     memcpy(&code, e + kMflKeyOffset, sizeof(code));
-    if ((dispatch >> 16) != (key >> 16) || code != kMflVoiceKey) {
+    if ((dispatch >> 16) != (key >> 16) || code != wanted) {
         return -1;
     }
     const bool down = e[kMflDownOffset] != 0, held = e[kMflLongOffset] != 0;
     return down ? (held ? kVoiceLong : kVoiceDown) : (held ? kVoiceLongUp : kVoiceUp);
+}
+inline int voiceKeyEvent(const void* event, uint32_t key) {
+    return mflKeyEvent(event, key, kMflVoiceKey);
 }
 
 inline const char* voiceKeyEventName(int event) {
@@ -145,15 +149,16 @@ inline bool isDispatcher(const void* object, const void* vptr) {
     return object && vptr && loadAt<const void*>(object, 0) == vptr;
 }
 
-// Whether that CHmiDispatcher lists that listener for that dispatch key (adjustment 0). Read only, bounded; from
-// inside one of its listeners only (its proc unit's mutex held). As its own code reads it: its vptr, then a
+// The object of the listener that CHmiDispatcher lists for that dispatch key with that function (adjustment 0): that
+// target only, or any if null; null when not listed. Read only, bounded; from inside one of its listeners (its proc
+// unit's mutex held), or on its proc unit's own thread. As its own code reads it: its vptr, then a
 // std::map<unsigned, std::list<entry>> by dispatch key, an entry being {key, target, function, adjustment}. With P the
 // size of a pointer: the tree's root at 3P; a node's left child at 2P, its right at 3P, its key at 4P, its list at 5P;
 // a list node's next at 0, its entry at 2P (on the car, 4 bytes: the root at +0xC, the list at +0x14).
-inline bool dispatcherListens(const void* dispatcher, uint32_t key, const void* target, uintptr_t function) {
+inline void* dispatcherTarget(const void* dispatcher, uint32_t key, const void* target, uintptr_t function) {
     const size_t p = sizeof(void*);
-    if (!dispatcher || !target || !function) {
-        return false;
+    if (!dispatcher || !function) {
+        return nullptr;
     }
     const char* node = loadAt<const char*>(dispatcher, 3 * p);
     for (unsigned depth = 0; node && depth < 64; ++depth) {
@@ -162,17 +167,21 @@ inline bool dispatcherListens(const void* dispatcher, uint32_t key, const void* 
             const char* const head = node + 5 * p;
             const char* entry = loadAt<const char*>(head, 0);
             for (unsigned n = 0; entry && entry != head && n < 256; ++n) {
-                if (loadAt<uint32_t>(entry, 2 * p) == key && loadAt<const void*>(entry, 3 * p) == target &&
+                void* const listed = loadAt<void*>(entry, 3 * p);
+                if (loadAt<uint32_t>(entry, 2 * p) == key && (!target || listed == target) &&
                     loadAt<uintptr_t>(entry, 4 * p) == function && loadAt<intptr_t>(entry, 5 * p) == 0) {
-                    return true;
+                    return listed;
                 }
                 entry = loadAt<const char*>(entry, 0);
             }
-            return false;
+            return nullptr;
         }
         node = loadAt<const char*>(node, key < k ? 2 * p : 3 * p);
     }
-    return false;
+    return nullptr;
+}
+inline bool dispatcherListens(const void* dispatcher, uint32_t key, const void* target, uintptr_t function) {
+    return target && dispatcherTarget(dispatcher, key, target, function) != nullptr;
 }
 
 // What a press of the voice key did with iDrive's dialog listener.

@@ -16,6 +16,8 @@
 #ifndef ENTRY_AAD_HMIAPP_IDRIVE_CODING_HPP
 #define ENTRY_AAD_HMIAPP_IDRIVE_CODING_HPP
 
+#include "media_key.hpp"
+#include "phone_key.hpp"
 #include "skip_hook.hpp"
 #include "voice_key.hpp"
 
@@ -72,6 +74,19 @@ int voiceKeyDialogAtPress(bool aaOnScreen);
 // Takes the listener off, if registered (onFinalize, destroy): one line logged when it did. iDrive's voice dialog
 // listener, if set aside, is not given back then: iDrive is ending, and its own destructor takes it off.
 void disarmVoiceKeyHook();
+// The steering wheel's phone key (phone_key.hpp), the same way: the callback with each of its events (VoiceKeyEvent).
+// iDrive's phone listener (CHmiCommunicationApplication::onMFLEvent) is put behind the app's then: one line logged.
+bool armPhoneKeyHook(SkipCallback callback);
+// From that callback only, at a press of the phone key (kVoiceDown): iDrive's phone listener set aside (ours) or given
+// back (PhoneKeyListener::onPress), one of PhoneListenerResult.
+int phoneKeyListenerAtPress(bool ours);
+// As disarmVoiceKeyHook.
+void disarmPhoneKeyHook();
+// The centre-console MEDIA key (media_key.hpp): marks MEDIA presses as long while isOnScreen() is true so iDrive's
+// CHmiHomeApplication::controllerEvent skips opening the sources popup (screen 2026).
+bool armMediaKeyHook(SkipCallback callback, bool (*isOnScreen)());
+// Takes the MEDIA key listener off, if registered.
+void disarmMediaKeyHook();
 
 }  // namespace app
 }  // namespace evo

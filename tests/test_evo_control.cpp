@@ -73,6 +73,8 @@ int main() {
     // The steering wheel's voice key (the app's hook): no argument.
     CHECK(evo::parseControlCommand("voice", 5, c) && c.verb == "voice" && !c.hasArg);
     CHECK(evo::parseControlCommand("voice\n", 6, c) && c.verb == "voice");
+    CHECK(evo::parseControlCommand("phone", 5, c) && c.verb == "phone" && !c.hasArg);  // its phone key, likewise
+    CHECK(!evo::parseControlCommand("phone 1", 7, c));
     CHECK(!evo::parseControlCommand("voice 1", 7, c) && !evo::parseControlCommand("voices", 6, c));
     // iDrive's language (the app's CDS vehicle.language), the file's line as is: a number.
     CHECK(evo::parseControlCommand("language 6", 10, c) && c.verb == "language" && c.hasArg && c.arg == 6);

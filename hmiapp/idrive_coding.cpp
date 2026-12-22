@@ -330,8 +330,14 @@ const char kDoUnregisterEvent[] = "_ZN12CHmiProcUnit17doUnregisterEventEPvM15CDe
 const char kSkipEventGroup[] = "_ZN13CHmiSkipEvent10EVENTGROUPE";
 const char kMflEventGroup[] = "_ZN22CHmiMFLControllerEvent10EVENTGROUPE";
 const char kMflEventVtable[] = "_ZTV22CHmiMFLControllerEvent";
+const char kCtrlEventGroup[] = "_ZN19CHmiControllerEvent10EVENTGROUPE";
+const char kCtrlEventVtable[] = "_ZTV19CHmiControllerEvent";
+const char kHomeCtrlListener[] = "_ZN19CHmiHomeApplication15controllerEventEPK9CHmiEvent";
+const char kHomeAppVtable[] = "_ZTV19CHmiHomeApplication";
 const char kDialogKeysInstance[] = "_ZN16TDeviceSingletonIN6Speech25CDevControllerInteractionEE11s_pInstanceE";
 const char kDialogKeysListener[] = "_ZN6Speech25CDevControllerInteraction20onMFLControllerEventEPK9CHmiEvent";
+const char kPhoneKeysListener[] = "_ZN28CHmiCommunicationApplication10onMFLEventEPK9CHmiEvent";
+const char kPhoneKeysVtable[] = "_ZTV28CHmiCommunicationApplication";
 const char kGetDispatcher[] = "_ZN12CHmiProcUnit13getDispatcherEv";
 const char kDispatcherVtable[] = "_ZTV14CHmiDispatcher";
 const unsigned kDoRegisterSlot = 9;
@@ -341,6 +347,10 @@ typedef void* (*GetDispatcherFn)(void* procUnit);
 SkipHook g_skipHook;
 SkipHook g_voiceKeyHook;
 DialogKeyListener g_dialogKeys;  // iDrive's thread only, once armed
+SkipHook g_phoneKeyHook;
+PhoneKeyListener g_phoneKeys;  // likewise
+SkipHook g_mediaKeyHook;
+PhoneKeyListener g_homeKeys;   // used once at arm time to put CHmiHomeApplication::controllerEvent behind ours
 
 // The proc unit a hook was registered on, as found then.
 struct ProcUnitAccess {
@@ -452,6 +462,84 @@ int voiceKeyDialogAtPress(bool aaOnScreen) {
 void disarmVoiceKeyHook() {
     if (g_voiceKeyHook.disarm()) {
         alog("steering wheel voice key: taken off");
+    }
+}
+
+bool armPhoneKeyHook(SkipCallback callback) {
+    static bool refusalLogged = false;
+    if (lookupRefused("phone key hook", refusalLogged)) {
+        return false;
+    }
+    const char* const vtable = static_cast<const char*>(dlsym(RTLD_DEFAULT, kMflEventVtable));
+    if (!vtable) {
+        alog("steering wheel phone key: not registered, CHmiMFLControllerEvent's vtable not found");
+        return false;
+    }
+    mflEventVptr() = vtable + 2 * sizeof(void*);
+    ProcUnitAccess access = {nullptr, nullptr, nullptr, 0};
+    if (!armHook(g_phoneKeyHook, "steering wheel phone key", kMflEventGroup, "CHmiMFLControllerEvent", callback,
+                 &phoneKeyEvent, &access)) {
+        return false;
+    }
+    void* const listener = dlsym(RTLD_DEFAULT, kPhoneKeysListener);
+    const char* const phoneVtable = static_cast<const char*>(dlsym(RTLD_DEFAULT, kPhoneKeysVtable));
+    GetDispatcherFn getDispatcher = reinterpret_cast<GetDispatcherFn>(dlsym(RTLD_DEFAULT, kGetDispatcher));
+    const char* const dispatcherVtable = static_cast<const char*>(dlsym(RTLD_DEFAULT, kDispatcherVtable));
+    void* const dispatcher = getDispatcher ? getDispatcher(access.unit) : nullptr;
+    const bool dispatcherChecked = dispatcherVtable && isDispatcher(dispatcher, dispatcherVtable + 2 * sizeof(void*));
+    g_phoneKeys.set(access.unit, access.reg, access.unreg, dispatcherChecked ? dispatcher : nullptr, access.group,
+                    phoneVtable ? phoneVtable + 2 * sizeof(void*) : nullptr, reinterpret_cast<uintptr_t>(listener));
+    alog("steering wheel phone key: %s (listener %p, vtable %s, dispatcher %s)",
+         phoneListenerName(g_phoneKeys.putBehind()), listener, phoneVtable ? "found" : "not found",
+         dispatcherChecked ? "found" : "not found");
+    return true;
+}
+
+int phoneKeyListenerAtPress(bool ours) {
+    return g_phoneKeys.onPress(ours);
+}
+
+void disarmPhoneKeyHook() {
+    if (g_phoneKeyHook.disarm()) {
+        alog("steering wheel phone key: taken off");
+    }
+}
+
+bool armMediaKeyHook(SkipCallback callback, bool (*isOnScreen)()) {
+    static bool refusalLogged = false;
+    if (lookupRefused("media key hook", refusalLogged)) {
+        return false;
+    }
+    const char* const vtable = static_cast<const char*>(dlsym(RTLD_DEFAULT, kCtrlEventVtable));
+    if (!vtable) {
+        alog("centre-console media key: not registered, CHmiControllerEvent's vtable not found");
+        return false;
+    }
+    controllerEventVptr() = vtable + 2 * sizeof(void*);
+    mediaKeyOnScreen() = isOnScreen;
+    ProcUnitAccess access = {nullptr, nullptr, nullptr, 0};
+    if (!armHook(g_mediaKeyHook, "centre-console media key", kCtrlEventGroup, "CHmiControllerEvent", callback,
+                 &mediaKeyEvent, &access)) {
+        return false;
+    }
+    void* const listener = dlsym(RTLD_DEFAULT, kHomeCtrlListener);
+    const char* const homeVtable = static_cast<const char*>(dlsym(RTLD_DEFAULT, kHomeAppVtable));
+    GetDispatcherFn getDispatcher = reinterpret_cast<GetDispatcherFn>(dlsym(RTLD_DEFAULT, kGetDispatcher));
+    const char* const dispatcherVtable = static_cast<const char*>(dlsym(RTLD_DEFAULT, kDispatcherVtable));
+    void* const dispatcher = getDispatcher ? getDispatcher(access.unit) : nullptr;
+    const bool dispatcherChecked = dispatcherVtable && isDispatcher(dispatcher, dispatcherVtable + 2 * sizeof(void*));
+    g_homeKeys.set(access.unit, access.reg, access.unreg, dispatcherChecked ? dispatcher : nullptr, access.group,
+                   homeVtable ? homeVtable + 2 * sizeof(void*) : nullptr, reinterpret_cast<uintptr_t>(listener));
+    const int behind = g_homeKeys.putBehind();
+    alog("centre-console media key: %s (listener %p, vtable %s, dispatcher %s)",
+         behind == kPhoneBehind ? "iDrive's home handler heard after the app" : phoneListenerName(behind), listener,
+         homeVtable ? "found" : "not found", dispatcherChecked ? "found" : "not found");
+    return true;
+}
+
+void disarmMediaKeyHook() {
+    if (g_mediaKeyHook.disarm()) {
+        alog("centre-console media key: taken off");
     }
 }
 

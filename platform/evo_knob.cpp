@@ -193,6 +193,8 @@ EvoKnob::EvoKnob()
       idriveSent_(0),
       idriveUnsent_(0),
       voiceLogs_(0),
+      phoneSentFrom_(kPhoneNone),
+      phoneSentAt_(0),
       volumeSteps_(0),
       otherProtocolLogged_(false),
       messages_(0),
@@ -380,6 +382,42 @@ void EvoKnob::voiceKey() {
     }
 }
 
+void EvoKnob::phonePress(PhoneSource source) {
+    const char* const from = source == kPhoneFromApp ? " (the iDrive app)" : "";
+    pthread_mutex_lock(&gateMu_);
+    const bool call = phoneToIdrive_;
+    const bool send = mode_ == INPUT_FORWARD && owned_ && cb_ && !call;
+    const uint32_t now = monoMs();
+    const bool twice = phoneSentFrom_ != kPhoneNone && phoneSentFrom_ != source && now - phoneSentAt_ <= kPhonePairMs;
+    if (twice) {
+        phoneSentFrom_ = kPhoneNone;  // paired: the next press is a new one
+    } else if (send) {
+        phoneSentFrom_ = source;
+        phoneSentAt_ = now;
+        aa::CcsEvent e;
+        e.kind = 1;
+        e.keycode = aa::AAK_TEL;
+        e.delta = 0;
+        e.what = "WHEEL_PHONE";
+        e.down = 1;
+        cb_(e, user_);
+        e.down = 0;
+        cb_(e, user_);
+        if (source == kPhoneFromStatus) {
+            sent_ += 2;  // the knob thread's count only
+        }
+    }
+    pthread_mutex_unlock(&gateMu_);
+    ELOG("Knob", "steering wheel phone button%s: %s", from,
+         twice  ? "the same press, already sent"
+         : send ? "-> Android Auto (phone)"
+         : call ? "call in progress: left to iDrive"
+                : "Android Auto not on screen: iDrive");
+    if (send && !twice && appKeyCb_) {
+        appKeyCb_("WHEEL_PHONE", appKeyUser_);
+    }
+}
+
 // What the steering wheel sends besides its volume and phone buttons, while the track keys are on: a car where the
 // rocker skips nothing then tells why (no status at all, an error to the read, another function for the rocker). The
 // centre console's skip buttons too, iDrive's other skip input.
@@ -418,7 +456,7 @@ void EvoKnob::logWheel(const VmostMsgView& m) {
     }
 }
 
-// One key press + release to Android Auto (steering wheel phone button: one MOST status per change).
+// One key press + release to Android Auto (the steering wheel's track rocker and thumbwheel). Knob thread only.
 void EvoKnob::forwardKey(uint32_t keycode, const char* what) {
     aa::CcsEvent e;
     e.kind = 1;
@@ -541,17 +579,7 @@ void EvoKnob::onMessage(const VmostMsgView& m) {
         const int tel = decodeTelephoneButton(m);
         if (tel == 1 && !telDown_) {
             telDown_ = true;
-            const bool send = mode_ == INPUT_FORWARD && owned_ && cb_ && !phoneToIdrive_;
-            ELOG("Knob", "steering wheel phone button: %s",
-                 send             ? "-> Android Auto (phone)"
-                 : phoneToIdrive_ ? "call in progress: left to iDrive"
-                                  : "Android Auto not on screen: iDrive");
-            if (send) {
-                forwardKey(aa::AAK_TEL, "WHEEL_PHONE");
-                if (appKeyCb_) {
-                    appKeyCb_("WHEEL_PHONE", appKeyUser_);
-                }
-            }
+            phonePress(kPhoneFromStatus);
         } else if (tel == 0) {
             telDown_ = false;
         }

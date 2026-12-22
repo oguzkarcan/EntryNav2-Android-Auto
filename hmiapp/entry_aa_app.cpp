@@ -154,7 +154,7 @@ void touchPictureBack() {
 // iDrive's focus on the blank state, our menu or its Help page, handed to the hold machine.
 bool onAaFocus(void*, const bmw::Parcel& p) {
     try {
-        g_hold.aaFocus(parcelBool(p));
+        g_hold.aaFocus(parcelBool(p), monoSeconds());
     } catch (abi::__forced_unwind&) {
         throw;  // a thread being cancelled
     } catch (...) {
@@ -664,9 +664,9 @@ void statusRun(void*) {
             // Consume even a blocked request: ending a call or leaving reverse must never replay it later.
             const ServiceState current = readServiceState();
             if (current.pid == d.pid && current.overlay == 0 && readyToShow(current)) {
-                g_hold.showAndHold("double MEDIA", now);
+                g_hold.showAndHold("MEDIA key", now);
             } else {
-                alog("double MEDIA ignored: disconnected, visible, stopping, call or reverse");
+                alog("MEDIA key ignored: disconnected, visible, stopping, call or reverse");
             }
         }
         unsigned row = connected ? kTextRowOpen : connecting ? kTextRowConnecting : kTextStart;
@@ -768,6 +768,50 @@ void onVoiceKey(int event) {
     }
 }
 
+// ---- the steering wheel's phone key (phone_key.hpp, idrive_coding.cpp) ----------------------------------------------
+// On iDrive's thread, inside its dispatcher: at a press with Android Auto on screen and no call of iDrive's, iDrive's
+// phone page set aside (given back otherwise) and the service told, which opens Android Auto's phone app. Logged at
+// each press, 30 at most.
+unsigned g_phoneLogs = 0;
+bool aaOnScreenForMediaKey() {
+    return readServiceState().onScreen();
+}
+
+unsigned g_mediaKeyLogs = 0;
+void onMediaKey(int codeAndFlag) {
+    try {
+        const bool suppressed = (codeAndFlag & 0x100) != 0;
+        const int code = codeAndFlag & 0xff;
+        if (++g_mediaKeyLogs <= 30) {
+            alog("centre-console media key: code %d, %s", code,
+                 suppressed ? "marked long (Android Auto on screen)" : "left to iDrive (off screen)");
+        }
+    } catch (abi::__forced_unwind&) {
+        throw;
+    } catch (...) {
+        alog("exception in onMediaKey");
+    }
+}
+
+void onPhoneKey(int event) {
+    try {
+        if (event != kVoiceDown) {
+            return;  // the long press and the release follow the press
+        }
+        const bool onScreen = readServiceState().onScreen(), call = callActive();
+        const int listener = phoneKeyListenerAtPress(onScreen && !call);
+        const bool told = onScreen && !call && sendToService("phone");
+        if (++g_phoneLogs <= 30) {
+            alog("steering wheel phone key: pressed, Android Auto %s%s: %s%s", onScreen ? "on screen" : "off screen",
+                 call ? ", call in progress" : "", phoneListenerName(listener), told ? ", told to the service" : "");
+        }
+    } catch (abi::__forced_unwind&) {
+        throw;  // a thread being cancelled
+    } catch (...) {
+        alog("exception in onPhoneKey");
+    }
+}
+
 // ---- the app object -------------------------------------------------------------------------------------------------
 bool appOnInit(bmw::PluginApp* self) {
     try {
@@ -794,6 +838,8 @@ bool appOnInit(bmw::PluginApp* self) {
         g_touch.set(findTouchSwitch());
         armSkipHook(&onIdriveSkip);
         armVoiceKeyHook(&onVoiceKey);
+        armPhoneKeyHook(&onPhoneKey);
+        armMediaKeyHook(&onMediaKey, &aaOnScreenForMediaKey);
         alog(
             "onInit: handlers registered, base onInit -> %d, start automatically %s, USB cable %s, phone's GPS %s, "
             "Android Auto sound %s, larger text %s",
@@ -835,6 +881,8 @@ void appOnFinalize(bmw::PluginApp* self) {
         detachCarSignals();
         disarmSkipHook();
         disarmVoiceKeyHook();
+        disarmPhoneKeyHook();
+        disarmMediaKeyHook();
         self->onFinalize();
     } catch (abi::__forced_unwind&) {
         throw;  // a thread being cancelled
@@ -898,6 +946,8 @@ void destroyApp(void* app) {
         }
         disarmSkipHook();  // before HmiMain3D unloads the library (CAppManager::shutdown: destroy, then free)
         disarmVoiceKeyHook();
+        disarmPhoneKeyHook();
+        disarmMediaKeyHook();
         deletePluginApp(app);
     } catch (abi::__forced_unwind&) {
         throw;  // a thread being cancelled

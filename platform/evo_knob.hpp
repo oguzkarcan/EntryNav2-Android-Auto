@@ -263,6 +263,9 @@ public:
     // control thread: the phone's Assistant, as a press and a release of its key SEARCH, while the input goes to
     // Android Auto and no call runs (the phone's keys are iDrive's then). One line each, capped.
     void voiceKey();
+    // The steering wheel's phone key pressed with Android Auto on screen (the app's hook, "phone"), on the control
+    // thread: Android Auto's phone app, as at the button's own MOST status. One press told by both is sent once.
+    void phoneKey() { phonePress(kPhoneFromApp); }
     // Raw MEDIA state even while Android Auto is hidden; 7 cancels a gesture after another input.
     using MediaCallback = void (*)(unsigned, void*);
     void setMediaCallback(MediaCallback cb, void* user) {
@@ -374,6 +377,13 @@ private:
     TrackKeyGate gate_;
     unsigned idriveSent_, idriveUnsent_;  // the control thread's lines, capped per run
     unsigned voiceLogs_;                  // likewise, for the voice key
+    // The phone button's two sources (its status on the knob thread, the app's hook on the control thread), under
+    // gateMu_: the one whose press was sent last, until the other has told the same press or kPhonePairMs have passed.
+    enum PhoneSource { kPhoneNone = 0, kPhoneFromStatus, kPhoneFromApp };
+    static const uint32_t kPhonePairMs = 2000;
+    void phonePress(PhoneSource source);
+    PhoneSource phoneSentFrom_;
+    uint32_t phoneSentAt_;
     void logWheel(const VmostMsgView& m);
     // The other skip inputs' reads (kMflOtherFkts, kSkipButtonFkt), with the track keys only: one line.
     void readOtherSkipInputs();

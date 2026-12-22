@@ -8,6 +8,7 @@
 //   drivemode [<n>], pdc 0|1 (park assist owns the screen), skip next|prev (iDrive's own skip decision, heard by the
 //   app's hook: hmiapp/skip_hook.hpp; arg kSkipNext or kSkipPrevious, iDrive's reasons), voice (the
 //   steering wheel's voice key pressed with Android Auto on screen, the app's hook: hmiapp/voice_key.hpp),
+//   phone (its phone key, likewise: hmiapp/phone_key.hpp),
 //   language <n> (iDrive's language changed: idrive_language.hpp).
 // await: from then on a phone that connects is served with its picture aside, until "show" (the app brings iDrive to
 // its blank page first) or "hide" (the app gave up).

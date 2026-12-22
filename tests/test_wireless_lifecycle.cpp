@@ -200,7 +200,7 @@ static void blackPicture(evo::ServiceApp& app) {
 }
 
 static void mediaClicks(evo::ServiceApp& app) {
-    const unsigned states[] = {0, 1, 0, 1, 0};
+    const unsigned states[] = {0, 1, 0};
     for (unsigned i = 0; i < sizeof(states) / sizeof(states[0]); ++i) {
         evo::ServiceApp::mediaKey(states[i], &app);
     }
@@ -248,7 +248,6 @@ static void mediaRecall(evo::ServiceApp& app) {
     quitFlag = 0;
     evo::ServiceApp::mediaKey(0, &app);
     evo::ServiceApp::mediaKey(1, &app);
-    evo::ServiceApp::mediaKey(0, &app);
     evo::ControlCommand call;
     call.verb = "call";
     call.hasArg = true;
@@ -256,14 +255,13 @@ static void mediaRecall(evo::ServiceApp& app) {
     evo::ServiceApp::command(call, &app);
     call.arg = 0;
     evo::ServiceApp::command(call, &app);
-    evo::ServiceApp::mediaKey(1, &app);
     evo::ServiceApp::mediaKey(0, &app);
-    assert(access(request, F_OK) != 0);  // two clicks straddling a call never pair
+    assert(access(request, F_OK) != 0);  // a press straddling a call never counts
     app.mediaPress.cancel();
     app.videoEnabled = app.ready = false;
     app.focus = true;
     puts(
-        "PASS service double MEDIA: live session, guarded request only, focus unchanged, queued and partial gestures "
+        "PASS service MEDIA press: live session, guarded request only, focus unchanged, queued and partial gestures "
         "cancelled");
 }
 // One main-loop turn of the peeks, Android Auto on screen or not (no video in this test).

@@ -759,7 +759,7 @@ int main(int argc, char** argv) {
         struct Rec {
             static void ev(const aa::CcsEvent& e, void* u) {
                 Rec* r = static_cast<Rec*>(u);
-                if (r->n < 16) {
+                if (r->n < 32) {
                     r->e[r->n++] = e;
                 }
             }
@@ -774,7 +774,7 @@ int main(int argc, char** argv) {
                 ++r->apps;
             }
             static void idrive(void* u) { ++static_cast<Rec*>(u)->idrives; }
-            aa::CcsEvent e[16];
+            aa::CcsEvent e[32];
             int n, locals, apps, idrives;
             char localKey[16], appKey[24];
         } rec;
@@ -1017,8 +1017,27 @@ int main(int argc, char** argv) {
         kk.onMessage(tv);  // one press
         CHECK(rec.n == before + 2 && rec.e[before].keycode == aa::AAK_TEL && rec.e[before].down == 1 &&
               rec.e[before + 1].down == 0 && rec.apps == 4 && !strcmp(rec.appKey, "WHEEL_PHONE"));
+        kk.phoneKey();  // the iDrive app tells the same press: sent once
+        CHECK(rec.n == before + 2 && rec.apps == 4);
         tv.data = t0;
         kk.onMessage(tv);
+        // The next press, told by the app first, then by its status: once again. Then by the app alone, as on a car
+        // that does not send this unit the button's status: each press is sent.
+        kk.phoneKey();
+        CHECK(rec.n == before + 4 && rec.e[before + 2].keycode == aa::AAK_TEL && rec.e[before + 2].down == 1 &&
+              rec.e[before + 3].down == 0 && rec.apps == 5);
+        tv.data = t1;
+        kk.onMessage(tv);
+        tv.data = t0;
+        kk.onMessage(tv);
+        CHECK(rec.n == before + 4 && rec.apps == 5);
+        kk.phoneKey();
+        kk.phoneKey();
+        CHECK(rec.n == before + 8 && rec.apps == 7);
+        kk.setPhoneToIdrive(true);
+        kk.phoneKey();
+        kk.setPhoneToIdrive(false);
+        CHECK(rec.n == before + 8 && rec.apps == 7);  // a call of iDrive's: its key
         // Voice button 15.02.512 (same status byte): stays with iDrive, nothing reaches Android Auto.
         evo::VmostMsgView pt = tv;
         pt.fkt = 0x512;
@@ -1035,6 +1054,7 @@ int main(int argc, char** argv) {
         kk.setOwned(false);
         tv.data = t1;
         kk.onMessage(tv);
+        kk.phoneKey();
         CHECK(rec.n == beforeHidden);  // AA not on screen: iDrive's
         tv.data = t0;
         kk.onMessage(tv);
@@ -1709,7 +1729,7 @@ int main(int argc, char** argv) {
         CHECK(c.feed(0xE5, 0x03, 0xC47, 0xC, radioAndMedia, 7, ev, 8) == 1 && ev[0].keycode == aa::AAK_MEDIA);
         CHECK(c.feed(0xE5, 0x03, 0xC47, 0xC, none, 7, ev, 8) == 2 && !ev[0].down && !ev[1].down);
 
-        // Double MEDIA through EvoKnob on the F20: its media key (0x08) is seen, COM (0x40) cancels the gesture.
+        // MEDIA through EvoKnob on the F20: its media key (0x08) is seen, COM (0x40) cancels the gesture.
         struct Media {
             static void cb(unsigned state, void* u) {
                 Media* m = static_cast<Media*>(u);
@@ -1825,7 +1845,7 @@ int main(int argc, char** argv) {
         "telephone apres le depart de l'image), message vMOST -> decodeur molette ; "
         "touches comme CarPlay (effleurement ignore, NAV/MEDIA/COM et bouton telephone du volant -> applis AA, COM a "
         "l iDrive pendant un appel, sauf le relache d'un COM appuye avant) ; touches selon le codage de la voiture, "
-        "comme l iDrive (controleur G ou F, F20 ZBE3 #55, double MEDIA) ; boutons de volume console/volant decodes ; "
+        "comme l iDrive (controleur G ou F, F20 ZBE3 #55, MEDIA) ; boutons de volume console/volant decodes ; "
         "niveau du volume (20.00.C08) ; lecteur de la molette quand vmostd part (raccroche, lecture cassee, envoi "
         "rate, "
         "copies du compteur) : connexion lachee une seule fois, rien desenregistre");

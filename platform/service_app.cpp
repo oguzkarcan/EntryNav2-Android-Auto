@@ -539,6 +539,9 @@ void ServiceApp::command(const ControlCommand& c, void* user) {
     if (c.verb == "voice" && a->knob) {  // likewise
         a->knob->voiceKey();
     }
+    if (c.verb == "phone" && a->knob) {  // likewise
+        a->knob->phoneKey();
+    }
     if (c.verb == "quit") {
         *a->quit_ = 1;
     }

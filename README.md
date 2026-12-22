@@ -201,6 +201,17 @@ track's title on the cluster then follow the phone.
 </details>
 
 <details>
+<summary><b>Calls stay on the phone instead of the car's speakers.</b></summary>
+
+Calls always go through the car's Bluetooth hands-free, with a cable, a wireless adapter or the *Android Auto sound*
+box too: Android Auto carries the music and the prompts, not the calls. Pair the phone itself with the car in iDrive,
+with the telephone function on, and check on the phone that *Phone calls* is on for the car. With a wireless adapter,
+the phone needs both links: the adapter's and the car's. During a call, choose the car if the phone lists several
+Bluetooth outputs.
+
+</details>
+
+<details>
 <summary><b>How do I send logs?</b></summary>
 
 In the Android Auto menu, tick *Keep logs*, reproduce the problem, then press *Copy logs to USB stick* and attach the
