@@ -117,8 +117,6 @@ public:
     int connect(VmostCallback cb, void* user, int flags);
     int shadowRegister(uint8_t fblock, uint8_t inst);
     int shadowDeregister(uint8_t fblock, uint8_t inst);
-    int fblockRegister(uint8_t fblock, uint8_t inst);
-    int fblockDeregister(uint8_t fblock, uint8_t inst);
     // kVmostOwnAddressFunction, only while the library holds its connection, as a registration; kNoFunction when the
     // library lacks it. *addr is set only on 0.
     enum { kNoFunction = -1 };
@@ -126,6 +124,12 @@ public:
     int fileDescriptorGet(int* fd);
     int processMessages();
     int send(void* msg);
+    // Optional functions, looked up apart from kVmostFunctions (the compatibility check does not need them):
+    // a FBlock of our own on the ring, and the packetizer that sends a batch of calls as one 0x300 Start. -1 when the
+    // library has no such function.
+    int fblockRegister(uint8_t fblock, uint8_t inst);
+    int fblockDeregister(uint8_t fblock, uint8_t inst);
+    int packetizerFlush(uint16_t addr, uint8_t fblock, uint8_t inst, uint16_t fkt);
     // Once after a connect, and only while the library still holds its connection: 0 without calling it otherwise.
     int disconnect();
     // From a successful connect until disconnect, or until the library dropped the connection itself (its 'connected'
@@ -145,6 +149,7 @@ private:
     int (*ownAddress_)(uint16_t*);          // optional, or null
     int (*register_)(uint8_t, uint8_t);     // optional, or null
     int (*deregister_)(uint8_t, uint8_t);   // optional, or null
+    int (*flush_)(uint16_t, uint8_t, uint8_t, uint16_t, int);
     const volatile int* libraryConnected_;  // the library's 'connected', or null
     bool open_;                             // between a successful connect() and disconnect()
     bool skipNoted_;                        // once per connection
@@ -167,6 +172,20 @@ public:
     virtual int registerBlock(uint8_t, uint8_t, bool) { return -1; }
     virtual void pump(int ms) = 0;          // reads what arrives for that long; only when the reader is closing
     virtual bool linked() { return true; }  // the connection still holds (a refused send may be tried again)
+    // A FBlock of our own (not a copy): 0 when vmostd took it; -1 where it cannot be done.
+    virtual int fblock(uint8_t fblock, uint8_t inst, bool on) {
+        (void)fblock;
+        (void)inst;
+        (void)on;
+        return -1;
+    }
+    // The calls sent on channel 2 since the last flush, out as one 0x300 Start to addr's fblock/inst.
+    virtual int flush(uint16_t addr, uint8_t fblock, uint8_t inst) {
+        (void)addr;
+        (void)fblock;
+        (void)inst;
+        return -1;
+    }
 };
 
 // That other user. All calls on the controller reader's thread.
