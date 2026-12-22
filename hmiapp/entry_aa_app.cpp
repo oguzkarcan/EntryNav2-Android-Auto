@@ -338,10 +338,6 @@ bool onEntry(void* self, const bmw::Parcel&) {
         ServiceState d = readServiceState();
         alog("entry: Android Auto selected (service %s, pid %d)", d.state, d.pid);
         app->triggerEvent(kEvOpenMenu);
-        if (d.pid == 0 && !stopInProgress()) {
-            forgetBootGuard();
-            startServiceOrShow();
-        }
     } catch (abi::__forced_unwind&) {
         throw;  // a thread being cancelled
     } catch (...) {

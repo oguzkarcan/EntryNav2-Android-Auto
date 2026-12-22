@@ -349,6 +349,7 @@ int main(int argc, char** argv) {
     if (access(evo::contract::kLargerText, F_OK) == 0) {  // the menu's box; the [SDR] line says the density sent
         display.density = aa::DisplayPlan::kLargerDensity;
     }
+    display.sixtyFps = access(evo::contract::kSixtyFps, F_OK) == 0;
     display.hiddenSide = aa::surroundSide(brand, display.shownWidth);
     if (display.hiddenSide) {
         ELOG("Main",
@@ -360,7 +361,9 @@ int main(int argc, char** argv) {
     evo::ServiceApp app(kAaPort, video, &quit);
     app.videoConfig.setDisplay(display.canvasWidth, display.canvasHeight, display.width, display.height,
                                display.shownWidth, display.shownHeight);
-    app.videoConfig.holdCloseFrames = !usb;  // pairs come from the Wi-Fi's bursts, not the cable
+    // Pairs come from the Wi-Fi's bursts, and over USB too, from a wireless adapter (car log 22/12: 12 to 40 % of them).
+    app.videoConfig.holdCloseFrames = true;
+    app.videoConfig.frameGapMs = display.sixtyFps ? evo::kFrameGapSixtyMs : evo::kFrameGapMs;
     app.session.setDisplay(display);
     app.session.setCarMake(aa::brandName(brand));
     app.session.setCodedDriverSide(readCodedDriverSide());
@@ -525,6 +528,7 @@ int main(int argc, char** argv) {
         knob.addPeer(&app.kombiMost);
         app.carAudio.keepLogs(logsKept);  // the maintenance profile: the exchange with the car step by step
         if (phoneAudio && app.carAudio.start(evo::ServiceApp::audioLoss, &app)) {
+            app.carAudio.setSourceReady(evo::CarPlaySource::ownSourceRegistered, &app.carPlaySource);
             knob.addPeer(&app.carAudio);  // the car's routes for the phone's sound, asked on the same connection
             knob.setTrackKeys(evo::CarAudio::musicOnRoute, &app.carAudio);  // the wheel's tracks, while it plays
             // What CARPLAY tells iDrive while the music is on its route: which way iDrive skips, and its answers.
@@ -557,6 +561,7 @@ int main(int argc, char** argv) {
     bool paceRunning = false;  // logs kept: the phone's longest silence and the frame gaps, every 10 s of a session
     evo::PictureLoad picture;  // a video on the phone's picture, whose frames wait for their sound at a standstill
     bool stillSeen = false;    // the car standing still, as the last turn saw it
+    unsigned inputsSeen = 0;  // ServiceApp::phoneInputs at the last turn
     uint32_t paceMs = 0;
     evo::AdvertisementSchedule advertisement(service ? 60000 : 0);
     while (!quit) {
@@ -607,6 +612,11 @@ int main(int argc, char** argv) {
                 if (still != stillSeen) {
                     stillSeen = still;
                     picture.restart(nowMs);
+                }
+                const unsigned inputs = app.phoneInputs.load();
+                if (inputs != inputsSeen) {
+                    inputsSeen = inputs;
+                    picture.input(nowMs);
                 }
                 picture.add(nowMs, app.videoBytes.load());
                 app.pictureWaits = picture.video() && still;
@@ -673,7 +683,7 @@ int main(int argc, char** argv) {
                      "in %u s: the phone's longest silence %u ms; video: %u frames, %u within %u ms of the previous "
                      "one, %u held (longest %u ms)%s",
                      (nowMs - paceMs + 500) / 1000, app.session.takeLongestSilenceMs(), gaps.frames, gaps.early,
-                     evo::kFrameGapMs, gaps.held, gaps.longestHoldMs, music);
+                     app.videoConfig.frameGapMs, gaps.held, gaps.longestHoldMs, music);
                 paceMs = nowMs;
             }
         }

@@ -79,6 +79,8 @@ CarAudio::CarAudio()
       guidance_(kGuidancePcm, kGuidanceWaitMs, true),
       loss_(nullptr),
       lossUser_(nullptr),
+      sourceReady_(nullptr),
+      sourceReadyUser_(nullptr),
       started_(false),
       startMs_(0),
       startRefusal_(nullptr),
@@ -205,7 +207,9 @@ bool CarAudio::pathQuery(void* self) {
         } else if (!a->routes_.begun() && now - a->startMs_ >= audio::kCheckMs) {
             sessionWhy = "the controller reader's vMOST connection has not started";  // the next session looks again
         } else if (check == audio::AudioRoutes::kUsable) {
-            if (!carPlay) {
+            const bool ownSource = a->sourceReady_ && a->sourceReady_(a->sourceReadyUser_);
+            a->routes_.sourceOurs(ownSource);
+            if (!carPlay && !ownSource) {
                 sessionWhy = "BMW's CarPlay program is not running";  // the next session looks again
             } else {
                 ok = a->routes_.sessionAsks(now, sessionWhy);
@@ -315,7 +319,7 @@ bool CarAudio::takenQuery(uint8_t channel, uint32_t* given, uint32_t* taken, uin
     }
     CarAudio* a = static_cast<CarAudio*>(self);
     a->media_.counts(*given, *taken, *perSecond);
-    // The acks' lead follows the music clock's latency: what it is above its second counts as taken, so that a message
+    // The acks' lead follows the music clock's latency: what it is above kLatencyUs counts as taken, so that a message
     // is still acked about a tenth of a second after it came while the music waits up to 2 s here, and the phone's
     // window never fills (core/played_acks.hpp). The queue keeps room for it (kMediaLeadMostMs).
     pthread_mutex_lock(&a->clockMu_);
@@ -377,6 +381,7 @@ bool CarAudio::wants(const VmostMsgView& m) const {
 
 void CarAudio::onMessage(const VmostMsgView& m) {
     pthread_mutex_lock(&mu_);
+    routes_.sourceOurs(sourceReady_ && sourceReady_(sourceReadyUser_));  // before a table is judged
     routes_.message(m.fkt, m.op, m.data, m.len, monoMs());
     pthread_mutex_unlock(&mu_);
 }

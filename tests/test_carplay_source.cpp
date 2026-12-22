@@ -40,7 +40,7 @@ struct Sent {
 
 class FakePort : public evo::VmostPort {
 public:
-    FakePort() : refuseShadow(false), gone(false) {}
+    FakePort() : refuseShadow(false), gone(false), ownBlock(false) {}
     int send(evo::VmostMsgOut& m) override {
         if (gone) {
             return -1;
@@ -59,6 +59,7 @@ public:
         shadows.push_back(static_cast<unsigned>(fblock << 16 | inst << 8 | (on ? 1 : 0)));
         return on && refuseShadow ? -1 : 0;
     }
+    int registerBlock(uint8_t, uint8_t, bool) override { return ownBlock ? 0 : -1; }
     void pump(int) override {}
     bool linked() override { return !gone; }
 
@@ -66,6 +67,7 @@ public:
     std::vector<unsigned> shadows;
     bool refuseShadow;
     bool gone;
+    bool ownBlock;  // no CARPLAY in this car: 24.70 can be registered
 };
 
 bool g_music = false;
@@ -415,6 +417,51 @@ void trackDetails() {
         "a second apart, again after CARPLAY's own; CARPLAY's asked back; no text logged");
 }
 
+// A car without CARPLAY: 24.70 is ours, and the car's requests for its music (as an F20 sends them) are answered.
+void ownSource() {
+    evo::CarPlaySource s;
+    FakePort port;
+    port.ownBlock = true;
+    logOf([&] {
+        s.tick(1000, port);
+        CHECK(evo::CarPlaySource::ownSourceRegistered(&s));
+        CHECK(port.sent.empty());
+        // RequestConnection for 0x315: yes.
+        const uint8_t ask[] = {0xa6, 0x01, 0xa5, 0xc1, 0x03, 0x15, 0x00};
+        s.onMessage(view(0xCE5, 0x6, ask, sizeof(ask)));
+        s.tick(1010, port);
+        CHECK(port.sent.size() == 1 && port.sent[0].fkt == 0xCE5 && port.sent[0].op == 0xD);
+        CHECK(port.sent[0].data == std::vector<uint8_t>({0xa6, 0x01, 0xa5, 0xc1, 0x01}));
+        // Allocate source 2: its channels asked of the stream manager with a StartResult (0x2).
+        const uint8_t two[] = {0x02};
+        s.onMessage(view(0x101, 0x2, two, sizeof(two)));
+        s.tick(1020, port);
+        CHECK(port.sent.size() == 2 && port.sent[1].fblock == 0xF3 && port.sent[1].inst == 0x08);
+        CHECK(port.sent[1].addr == 0xFFFF && port.sent[1].fkt == 0x200 && port.sent[1].op == 0x2);
+        CHECK(port.sent[1].data == std::vector<uint8_t>({0x24, 0x70, 0x02, 0x04}));
+        // Its answer passed on to who asked.
+        const uint8_t got[] = {0x24, 0x70, 0x02, 0x04, 0x3c, 0x3d, 0x3e, 0x3f};
+        evo::VmostMsgView m = view(0x200, 0xC, got, sizeof(got));
+        m.fblock = 0xF3;
+        m.inst = 0x08;
+        CHECK(s.wants(m));
+        s.onMessage(m);
+        s.tick(1030, port);
+        CHECK(port.sent.size() == 3 && port.sent[2].fkt == 0x101 && port.sent[2].op == 0xC);
+        CHECK(port.sent[2].addr == 0x0100);
+        CHECK(port.sent[2].data == std::vector<uint8_t>({0x02, 0x00, 0x3c, 0x3d, 0x3e, 0x3f}));
+        // DeAllocate: the channels given back, a StartResult too.
+        s.onMessage(view(0x102, 0x2, two, sizeof(two)));
+        s.tick(1040, port);
+        CHECK(port.sent.size() == 4 && port.sent[3].fkt == 0x201 && port.sent[3].op == 0x2);
+        // A request we do not serve, with a handle: ErrorAck (0x9).
+        s.onMessage(view(0x777, 0x6, ask, sizeof(ask)));
+        s.tick(1050, port);
+        CHECK(port.sent.size() == 5 && port.sent[4].op == 0x9);
+    });
+    puts("PASS CarPlay's source, ours in a car without CARPLAY: the car's requests for its music answered");
+}
+
 }  // namespace
 
 int main() {
@@ -422,5 +469,6 @@ int main() {
     firstTick();
     logs();
     trackDetails();
+    ownSource();
     return 0;
 }
